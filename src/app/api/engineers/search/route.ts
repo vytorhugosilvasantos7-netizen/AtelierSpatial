@@ -1,4 +1,5 @@
 import { parseSearchRequest, PlacesError, searchGooglePlaces } from "@/lib/server/google-places";
+import { enforceSearchRateLimit, RateLimitError } from "@/lib/server/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,12 +33,25 @@ export async function POST(request: Request) {
   const apiKey = process.env.GOOGLE_PLACES_API_KEY;
   if (!apiKey?.trim()) return error("Busca indisponível: configure GOOGLE_PLACES_API_KEY no servidor.", 503);
   try {
+    const rateLimit = await enforceSearchRateLimit(request, {
+      url: process.env.UPSTASH_REDIS_REST_URL,
+      token: process.env.UPSTASH_REDIS_REST_TOKEN,
+    });
+    if (!rateLimit.allowed) {
+      return Response.json({ error: `Limite de buscas atingido. Tente novamente em ${rateLimit.retryAfterSeconds} segundos.` }, {
+        status: 429,
+        headers: { "Cache-Control": "no-store", "Retry-After": String(rateLimit.retryAfterSeconds) },
+      });
+    }
     const results = await searchGooglePlaces(input, apiKey, fetch, request.signal);
     return Response.json({ results }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {
-    if (!(cause instanceof PlacesError)) console.error("Erro inesperado na busca de profissionais.");
+    if (!(cause instanceof PlacesError) && !(cause instanceof RateLimitError)) console.error("Erro inesperado na busca de profissionais.");
     if (cause instanceof PlacesError && cause.kind === "configuration") return error("A chave do Google Places foi recusada. Verifique a configuração e o faturamento.", 503);
     if (cause instanceof PlacesError && cause.kind === "quota") return error("O limite de consultas foi atingido. Tente novamente mais tarde.", 429);
+    if (cause instanceof RateLimitError && cause.kind === "configuration") return error("Busca indisponível: configure UPSTASH_REDIS_REST_URL e UPSTASH_REDIS_REST_TOKEN no servidor.", 503);
+    if (cause instanceof RateLimitError && cause.kind === "client") return error("Não foi possível identificar a origem da busca com segurança.", 400);
+    if (cause instanceof RateLimitError) return error("O serviço de proteção de buscas está indisponível. Tente novamente em instantes.", 503);
     return error("Não foi possível consultar o Google Places. Tente novamente.", 502);
   }
 }

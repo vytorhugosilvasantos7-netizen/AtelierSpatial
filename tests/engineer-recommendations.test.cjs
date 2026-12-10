@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { makeInitialHouse } = require("../.test-output/house.js");
 const { analyzeProject, reasonsForScope } = require("../.test-output/engineer-recommendations.js");
 const { parseSearchRequest, searchGooglePlaces } = require("../.test-output/server/google-places.js");
+const { enforceSearchRateLimit, RateLimitError } = require("../.test-output/server/rate-limit.js");
 
 test("derives project scope and suggests wet-area searches only when applicable", () => {
   const house = makeInitialHouse();
@@ -51,4 +52,31 @@ test("surfaces missing key, provider failures and malformed responses", async ()
   await assert.rejects(searchGooglePlaces(input, "test-key", async () => new Response('{"places":"invalid"}')), error => error.kind === "upstream");
   await assert.rejects(searchGooglePlaces(input, "test-key", async () => new Response('{"error":{"message":"failed"}}')), error => error.kind === "upstream");
   assert.deepEqual(await searchGooglePlaces(input, "test-key", async () => new Response("{}")), []);
+});
+
+test("enforces a shared Upstash limit using a hashed client IP", async () => {
+  let command;
+  const request = new Request("https://atelier.example/api", { headers: { "x-vercel-forwarded-for": "203.0.113.42" } });
+  const allowed = await enforceSearchRateLimit(request, { url: "https://redis-example.upstash.io", token: "private-token" }, async (url, options) => {
+    command = JSON.parse(options.body);
+    assert.equal(url.hostname, "redis-example.upstash.io");
+    assert.equal(options.headers.Authorization, "Bearer private-token");
+    return new Response(JSON.stringify({ result: [1, 0] }));
+  }, 1_000);
+  assert.deepEqual(allowed, { allowed: true, retryAfterSeconds: 0 });
+  assert.equal(command[0], "EVAL");
+  assert.equal(command[3].includes("203.0.113.42"), false);
+  assert.match(command[1], /ZREMRANGEBYSCORE/);
+  assert.equal(command[6], 10);
+  const blocked = await enforceSearchRateLimit(request, { url: "https://redis-example.upstash.io", token: "private-token" }, async () => new Response(JSON.stringify({ result: [0, 1_001] })));
+  assert.deepEqual(blocked, { allowed: false, retryAfterSeconds: 2 });
+});
+
+test("fails closed when the limiter is misconfigured or unavailable", async () => {
+  const request = new Request("https://atelier.example/api", { headers: { "x-forwarded-for": "203.0.113.42" } });
+  await assert.rejects(enforceSearchRateLimit(request, {}, async () => new Response()), error => error instanceof RateLimitError && error.kind === "configuration");
+  await assert.rejects(enforceSearchRateLimit(request, { url: "http://redis-example.upstash.io", token: "token" }, async () => new Response()), error => error instanceof RateLimitError && error.kind === "configuration");
+  await assert.rejects(enforceSearchRateLimit(request, { url: "https://internal.example", token: "token" }, async () => new Response()), error => error instanceof RateLimitError && error.kind === "configuration");
+  await assert.rejects(enforceSearchRateLimit(new Request("https://atelier.example/api"), { url: "https://redis-example.upstash.io", token: "token" }, async () => new Response()), error => error instanceof RateLimitError && error.kind === "client");
+  await assert.rejects(enforceSearchRateLimit(request, { url: "https://redis-example.upstash.io", token: "token" }, async () => new Response("", { status: 503 })), error => error instanceof RateLimitError && error.kind === "unavailable");
 });
