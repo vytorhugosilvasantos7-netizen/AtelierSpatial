@@ -32,7 +32,7 @@ function getClientIp(request: Request): string {
   return ip;
 }
 
-function getRedisEndpoint(value: string): URL {
+export function getRedisEndpoint(value: string): URL {
   let endpoint: URL;
   try { endpoint = new URL(value); } catch { throw new RateLimitError("configuration"); }
   if (endpoint.protocol !== "https:" || !endpoint.hostname.endsWith(".upstash.io") ||
@@ -48,20 +48,21 @@ export async function enforceSearchRateLimit(
   configuration: { url?: string; token?: string },
   fetcher: typeof fetch = fetch,
   now = Date.now(),
+  options: { scope?: string; max?: number } = {},
 ): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   const url = configuration.url?.trim();
   const token = configuration.token?.trim();
   if (!url || !token) throw new RateLimitError("configuration");
   const endpoint = getRedisEndpoint(url);
   const ip = getClientIp(request);
-  const key = `engineer-search:${createHmac("sha256", token).update(ip).digest("hex")}`;
+  const key = `${options.scope ?? "engineer-search"}:${createHmac("sha256", token).update(ip).digest("hex")}`;
 
   let response: Response;
   try {
     response = await fetcher(endpoint, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(["EVAL", script, 1, key, now, WINDOW_MS, MAX_REQUESTS, randomUUID()]),
+      body: JSON.stringify(["EVAL", script, 1, key, now, WINDOW_MS, options.max ?? MAX_REQUESTS, randomUUID()]),
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
     });

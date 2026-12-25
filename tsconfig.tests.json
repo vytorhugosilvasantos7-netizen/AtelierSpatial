@@ -8,5 +8,5 @@
     "rootDir": "src/lib",
     "outDir": ".test-output"
   },
-  "include": ["src/lib/house.ts", "src/lib/engineer-directory.ts", "src/lib/engineer-recommendations.ts", "src/lib/server/google-places.ts", "src/lib/server/rate-limit.ts"]
+  "include": ["src/lib/house.ts", "src/lib/engineer-directory.ts", "src/lib/engineer-recommendations.ts", "src/lib/server/google-places.ts", "src/lib/server/rate-limit.ts", "src/lib/client-record.ts", "src/lib/server/client-store.ts"]
 }

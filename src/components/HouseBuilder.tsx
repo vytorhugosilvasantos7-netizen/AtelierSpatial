@@ -30,6 +30,9 @@ export default function HouseBuilder() {
   const [copyStatus, setCopyStatus] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [sending, setSending] = useState(false);
   const area = house.rooms.length * 9;
   const itemCount = house.rooms.filter(item => item.furniture !== "none").length;
   const summary = Object.entries(roomLabels).map(([type, label]) => {
@@ -45,6 +48,22 @@ export default function HouseBuilder() {
     const text = `Olá! Gostaria de conversar sobre meu projeto.\nNome: ${name || "Não informado"}\nE-mail: ${email || "Não informado"}\nCômodos: ${summary}\nÁrea modular estimada: ${area} m²\nMóveis: ${itemsSummary}\nPiso: ${floorLabels[house.floor]}\nIluminação: ${lightLabels[house.light]}`;
     try { await navigator.clipboard.writeText(text); setCopyStatus("Resumo copiado. Compartilhe com seu arquiteto ou estúdio."); }
     catch { setCopyStatus("Não foi possível copiar. Confira as permissões do navegador."); }
+  }
+
+  async function submitClient() {
+    setSending(true);
+    try {
+      const response = await fetch("/api/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, phone, location: "", projectSummary: `${summary}. ${area} m². Móveis: ${itemsSummary}. Piso: ${floorLabels[house.floor]}. Iluminação: ${lightLabels[house.light]}.`, consent }),
+        cache: "no-store",
+      });
+      const data: unknown = await response.json().catch(() => null);
+      const error = data && typeof data === "object" ? (data as { error?: unknown }).error : null;
+      setCopyStatus(response.ok ? "Solicitação enviada! Entraremos em contato em breve." : typeof error === "string" ? error : "Não foi possível enviar sua solicitação.");
+    } catch { setCopyStatus("Não foi possível enviar. Verifique sua conexão."); }
+    setSending(false);
   }
 
   return <main className="hb">
@@ -121,6 +140,6 @@ export default function HouseBuilder() {
     <section className="hb-cta"><div><div className="hb-kicker"><span /> DO SONHO À REALIDADE</div><h2>O próximo capítulo começa <em>aqui.</em></h2><p>Seu projeto é único. Vamos conversar sobre como torná-lo realidade?</p></div><button onClick={() => { setCopyStatus(""); setModal(true); }}>Solicitar consultoria <ArrowUpRight size={17} /></button></section>
     <footer className="hb-page-footer"><span>© ATELIERSPATIAL — ARQUITETURA PARA SENTIR</span><span>FEITO PARA IMAGINAR ✳</span></footer>
 
-    {modal && <div className="hb-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setModal(false); }} onKeyDown={event => { if (event.key === "Escape") setModal(false); }}><section className="hb-modal" role="dialog" aria-modal="true" aria-labelledby="hb-modal-title"><button className="hb-modal-close" onClick={() => setModal(false)} aria-label="Fechar"><X size={19} /></button><div className="hb-kicker"><span /> O PRÓXIMO PASSO</div><h2 id="hb-modal-title">Vamos criar algo <em>extraordinário.</em></h2><p>Prepare um resumo do seu projeto para compartilhar com um profissional.</p><div className="hb-modal-summary"><span>SEU PROJETO</span><strong>{summary}</strong><small>{area} m² estimados · {itemCount} {itemCount === 1 ? "móvel" : "móveis"} · {floorLabels[house.floor]} · {lightLabels[house.light]}</small></div><div className="hb-modal-fields"><label>Seu nome<input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder="Como chamar você?" /></label><label>Seu e-mail<input type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="voce@email.com" /></label></div><button className="hb-modal-copy" onClick={copyBrief}><Copy size={15} /> Copiar resumo do projeto</button><p className="hb-modal-note" role="status">{copyStatus || "Nenhuma informação é enviada automaticamente."}</p></section></div>}
+    {modal && <div className="hb-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setModal(false); }} onKeyDown={event => { if (event.key === "Escape") setModal(false); }}><section className="hb-modal" role="dialog" aria-modal="true" aria-labelledby="hb-modal-title"><button className="hb-modal-close" onClick={() => setModal(false)} aria-label="Fechar"><X size={19} /></button><div className="hb-kicker"><span /> O PRÓXIMO PASSO</div><h2 id="hb-modal-title">Vamos criar algo <em>extraordinário.</em></h2><p>Prepare um resumo do seu projeto para compartilhar com um profissional.</p><div className="hb-modal-summary"><span>SEU PROJETO</span><strong>{summary}</strong><small>{area} m² estimados · {itemCount} {itemCount === 1 ? "móvel" : "móveis"} · {floorLabels[house.floor]} · {lightLabels[house.light]}</small></div><div className="hb-modal-fields"><label>Seu nome<input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder="Como chamar você?" /></label><label>Seu e-mail<input type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="voce@email.com" /></label><label>Telefone (opcional)<input type="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="(11) 99999-9999" maxLength={20} /></label></div><label className="hb-modal-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> Autorizo o armazenamento dos meus dados e do resumo do projeto para contato.</label><button className="hb-modal-copy" onClick={submitClient} disabled={sending || !consent || name.trim().length < 2 || !email.trim()}><ArrowUpRight size={15} /> {sending ? "Enviando…" : "Enviar solicitação"}</button><button className="hb-modal-copy hb-modal-secondary" onClick={copyBrief}><Copy size={15} /> Copiar resumo do projeto</button><p className="hb-modal-note" role="status">{copyStatus || "Seus dados só são enviados se você autorizar e clicar em “Enviar solicitação”."}</p></section></div>}
   </main>;
 }
